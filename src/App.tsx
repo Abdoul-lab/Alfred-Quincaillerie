@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import Icone from './Icone'
 import {
   ARTICLES, CLIENTS, COMPTES_CAISSE, ECRANS, LIBELLE_ROLE, MOUVEMENTS, MOYENS_PAIEMENT, UTILISATEURS,
   fcfa, qte,
@@ -7,11 +8,38 @@ import {
 
 const SEUIL_REMISE = 5 // % au-delà duquel le gérant doit valider
 
+const lireEcran = (): Ecran | null => {
+  const h = window.location.hash.replace('#', '') as Ecran
+  return ECRANS.some((e) => e.id === h) ? h : null
+}
+
+const lireUtilisateur = (): Utilisateur => {
+  const r = new URLSearchParams(window.location.search).get('role')
+  return UTILISATEURS.find((u) => u.role === r) ?? UTILISATEURS[1]
+}
+
+/** Cellule de tableau qui garde son intitulé quand le tableau devient une liste de cartes sur mobile. */
+function C({ l, children, className }: { l: string; children?: ReactNode; className?: string }) {
+  return <td data-label={l} className={className}>{children}</td>
+}
+
 export default function App() {
-  const [utilisateur, setUtilisateur] = useState<Utilisateur>(UTILISATEURS[1])
+  const [utilisateur, setUtilisateur] = useState<Utilisateur>(lireUtilisateur)
   const ecransPermis = ECRANS.filter((e) => e.roles.includes(utilisateur.role))
-  const [ecran, setEcran] = useState<Ecran>('tableau')
+  const [ecran, setEcranEtat] = useState<Ecran>(() => lireEcran() ?? 'tableau')
   const [message, setMessage] = useState<string | null>(null)
+
+  const setEcran = (e: Ecran) => {
+    setEcranEtat(e)
+    if (window.location.hash !== `#${e}`) window.history.pushState(null, '', `#${e}`)
+    window.scrollTo({ top: 0 })
+  }
+
+  useEffect(() => {
+    const surRetour = () => { const e = lireEcran(); if (e) setEcranEtat(e) }
+    window.addEventListener('popstate', surRetour)
+    return () => window.removeEventListener('popstate', surRetour)
+  }, [])
 
   useEffect(() => {
     if (!ecransPermis.some((e) => e.id === ecran)) setEcran(ecransPermis[0].id)
@@ -24,32 +52,43 @@ export default function App() {
   }, [message])
 
   const estGerant = utilisateur.role === 'gerant'
+  const initiales = utilisateur.nom.replace('M. ', '').slice(0, 1)
+
+  const choixUtilisateur = (
+    <select
+      aria-label="Connecté en tant que"
+      value={utilisateur.nom}
+      onChange={(e) => setUtilisateur(UTILISATEURS.find((u) => u.nom === e.target.value)!)}
+    >
+      {UTILISATEURS.map((u) => (
+        <option key={u.nom} value={u.nom}>{u.nom} ({LIBELLE_ROLE[u.role]})</option>
+      ))}
+    </select>
+  )
 
   return (
     <div className="app">
       <aside className="menu">
         <div className="marque">
-          <strong>Quincaillerie Alfred</strong>
-          <span>Abidjan · Caisse 1</span>
+          <div className="logo">A</div>
+          <div>
+            <strong>Quincaillerie Alfred</strong>
+            <span>Abidjan · Caisse 1</span>
+          </div>
         </div>
 
         <label className="connecte">
           <span>Connecté en tant que</span>
-          <select
-            value={utilisateur.nom}
-            onChange={(e) => setUtilisateur(UTILISATEURS.find((u) => u.nom === e.target.value)!)}
-          >
-            {UTILISATEURS.map((u) => (
-              <option key={u.nom} value={u.nom}>
-                {u.nom} ({LIBELLE_ROLE[u.role]})
-              </option>
-            ))}
-          </select>
+          <div className="profil">
+            <span className="avatar">{initiales}</span>
+            {choixUtilisateur}
+          </div>
         </label>
 
         <nav>
           {ecransPermis.map((e) => (
             <button key={e.id} className={e.id === ecran ? 'actif' : ''} onClick={() => setEcran(e.id)}>
+              <Icone nom={e.id} />
               {e.libelle}
             </button>
           ))}
@@ -60,7 +99,18 @@ export default function App() {
         </p>
       </aside>
 
-      <main>
+      <header className="barre-mobile">
+        <div className="marque">
+          <div className="logo">A</div>
+          <strong>Alfred</strong>
+        </div>
+        <div className="profil">
+          <span className="avatar">{initiales}</span>
+          {choixUtilisateur}
+        </div>
+      </header>
+
+      <main key={ecran}>
         {ecran === 'tableau' && <TableauDeBord />}
         {ecran === 'vente' && <Vente utilisateur={utilisateur} notifier={setMessage} />}
         {ecran === 'reception' && <Reception utilisateur={utilisateur} notifier={setMessage} />}
@@ -68,6 +118,15 @@ export default function App() {
         {ecran === 'cloture' && <Cloture utilisateur={utilisateur} notifier={setMessage} />}
         {ecran === 'journal' && <Journal />}
       </main>
+
+      <nav className="onglets" style={{ gridTemplateColumns: `repeat(${ecransPermis.length}, 1fr)` }}>
+        {ecransPermis.map((e) => (
+          <button key={e.id} className={e.id === ecran ? 'actif' : ''} onClick={() => setEcran(e.id)}>
+            <Icone nom={e.id} taille={22} />
+            <span>{e.court}</span>
+          </button>
+        ))}
+      </nav>
 
       {message && <div className="toast" role="status">{message}</div>}
     </div>
@@ -84,50 +143,48 @@ function Badge({ type }: { type: TypeMouvement }) {
   return <span className={`badge ${CLASSE_TYPE[type]}`}>{type}</span>
 }
 
+function Kpi({ icone, ton, titre, valeur, detail }: { icone: string; ton: string; titre: string; valeur: string; detail: string }) {
+  return (
+    <div className={`kpi ${ton}`}>
+      <div className="kpi-tete">
+        <span>{titre}</span>
+        <span className="pastille"><Icone nom={icone} taille={18} /></span>
+      </div>
+      <strong>{valeur}</strong>
+      <small>{detail}</small>
+    </div>
+  )
+}
+
 function TableauDeBord() {
   const stockBas = ARTICLES.filter((a) => a.stock < a.min)
   return (
     <>
-      <h1>Aujourd'hui, jeudi 10 décembre</h1>
+      <p className="surtitre">Jeudi 10 décembre</p>
+      <h1>Aujourd'hui</h1>
       <p className="sous-titre">Tout ce qui est entré et sorti depuis l'ouverture.</p>
 
       <div className="cartes-kpi">
-        <div className="kpi">
-          <span>Ventes du jour</span>
-          <strong>{fcfa(483500)}</strong>
-          <small>23 tickets</small>
-        </div>
-        <div className="kpi">
-          <span>Encaissé</span>
-          <strong>{fcfa(408500)}</strong>
-          <small>Espèces 264 000 · Mobile Money 144 500</small>
-        </div>
-        <div className="kpi">
-          <span>Crédits accordés</span>
-          <strong className="orange">{fcfa(75000)}</strong>
-          <small>2 clients</small>
-        </div>
-        <div className="kpi">
-          <span>Alertes stock bas</span>
-          <strong className="rouge-texte">{stockBas.length} articles</strong>
-          <small>{stockBas.map((a) => a.nom).join(', ')}</small>
-        </div>
+        <Kpi icone="ventes" ton="t-bleu" titre="Ventes du jour" valeur={fcfa(483500)} detail="23 tickets" />
+        <Kpi icone="argent" ton="t-vert" titre="Encaissé" valeur={fcfa(408500)} detail="Espèces 264 000 · Mobile Money 144 500" />
+        <Kpi icone="credit" ton="t-orange" titre="Crédits accordés" valeur={fcfa(75000)} detail="2 clients" />
+        <Kpi icone="alerte" ton="t-rouge" titre="Alertes stock bas" valeur={`${stockBas.length} articles`} detail={stockBas.map((a) => a.nom).join(', ')} />
       </div>
 
       <h2>Derniers mouvements</h2>
-      <div className="tableau">
+      <div className="tableau cartes-mobile">
         <table>
           <thead>
-            <tr><th>Heure</th><th>Type</th><th>Détail</th><th>Montant</th><th>Par</th></tr>
+            <tr><th>Heure</th><th>Type</th><th>Détail</th><th className="num">Montant</th><th>Par</th></tr>
           </thead>
           <tbody>
             {MOUVEMENTS.slice(0, 6).map((m) => (
               <tr key={m.piece}>
-                <td>{m.heure}</td>
-                <td><Badge type={m.type} /></td>
-                <td>{m.piece} · {m.detail}</td>
-                <td>{m.montant}</td>
-                <td>{m.par}</td>
+                <C l="Heure" className="m-meta">{m.heure}</C>
+                <C l="Type" className="m-badge"><Badge type={m.type} /></C>
+                <C l="Détail" className="m-titre"><span className="piece">{m.piece}</span> {m.detail}</C>
+                <C l="Montant" className="num m-montant">{m.montant}</C>
+                <C l="Par" className="m-meta">{m.par}</C>
               </tr>
             ))}
           </tbody>
@@ -190,13 +247,27 @@ function Vente({ utilisateur, notifier }: { utilisateur: Utilisateur; notifier: 
   }
 
   const bloque = lignes.length === 0 || creditSansClient || depassePlafond
+  const refTicket = useRef<HTMLElement>(null)
+  const [ticketVisible, setTicketVisible] = useState(false)
+  useEffect(() => {
+    const el = refTicket.current
+    if (!el) return
+    const obs = new IntersectionObserver(([e]) => setTicketVisible(e.isIntersecting), { threshold: 0.15 })
+    obs.observe(el)
+    return () => obs.disconnect()
+  }, [])
+  const dansTicket = (id: string) => lignes.find((l) => l.article.id === id)?.quantite ?? 0
+  const libelleBouton = besoinValidation ? 'Envoyer au gérant pour validation' : vendeur ? 'Envoyer le ticket en caisse' : 'Valider et imprimer le ticket'
 
   return (
     <>
       <h1>Nouvelle vente</h1>
-      <label className="champ">
+      <div className="vente-grille">
+      <div>
+      <label className="champ recherche">
         <span>Rechercher un article ou scanner un code</span>
-        <input placeholder="ex. ciment, vis, câble…" value={recherche} onChange={(e) => setRecherche(e.target.value)} />
+        <Icone nom="recherche" />
+        <input type="search" placeholder="ex. ciment, vis, câble…" value={recherche} onChange={(e) => setRecherche(e.target.value)} />
       </label>
 
       <div className="segment">
@@ -210,16 +281,20 @@ function Vente({ utilisateur, notifier }: { utilisateur: Utilisateur; notifier: 
       <div className="grille-articles">
         {articles.map((a) => (
           <button key={a.id} className="carte-article" onClick={() => ajouter(a)}>
-            <strong>{a.nom} ({a.unite})</strong>
-            <span>{fcfa(a.prix[niveau])}</span>
-            <span className={a.stock < a.min ? 'rouge-texte' : 'vert-texte'}>
-              En stock : {qte(a.stock)} {a.unitePluriel}
+            <strong>{a.nom}</strong>
+            <span className="prix">{fcfa(a.prix[niveau])} <small>/ {a.unite}</small></span>
+            <span className={`stock ${a.stock < a.min ? 'rouge-texte' : 'vert-texte'}`}>
+              <i style={{ width: `${Math.min(100, (a.stock / (a.min * 2)) * 100)}%` }} />
+              {qte(a.stock)} {a.unitePluriel} en stock
             </span>
+            {dansTicket(a.id) > 0 && <span className="compteur">{qte(dansTicket(a.id))}</span>}
           </button>
         ))}
+        {articles.length === 0 && <p className="vide">Aucun article ne correspond à « {recherche} ».</p>}
+      </div>
       </div>
 
-      <section className="ticket">
+      <section className="ticket" ref={refTicket}>
         <div className="ticket-entete">
           <h2>{credit ? `Facture à crédit F-0${numero - 119}` : `Ticket T-000${numero}`}</h2>
           <select value={clientId} onChange={(e) => setClientId(e.target.value)}>
@@ -230,7 +305,7 @@ function Vente({ utilisateur, notifier }: { utilisateur: Utilisateur; notifier: 
         {lignes.length === 0 && <p className="vide">Touchez un article pour l'ajouter au ticket.</p>}
         {lignes.map((l) => (
           <div className="ligne" key={l.article.id}>
-            <span>{l.article.nom} ({l.article.unite})</span>
+            <span>{l.article.nom}<small>{fcfa(l.article.prix[niveau])} / {l.article.unite}</small></span>
             <div className="quantite">
               <button onClick={() => changer(l.article.id, -1)} aria-label="Retirer">−</button>
               <span>{qte(l.quantite)}</span>
@@ -273,9 +348,22 @@ function Vente({ utilisateur, notifier }: { utilisateur: Utilisateur; notifier: 
         )}
 
         <button className="principal large" disabled={bloque} onClick={valider}>
-          {besoinValidation ? 'Envoyer au gérant pour validation' : vendeur ? 'Envoyer le ticket en caisse' : 'Valider et imprimer le ticket'}
+          {libelleBouton}
         </button>
       </section>
+      </div>
+
+      {lignes.length > 0 && !ticketVisible && (
+        <div className="barre-total">
+          <div>
+            <small>{lignes.length} article{lignes.length > 1 ? 's' : ''} · {paiement}</small>
+            <strong>{fcfa(total)}</strong>
+          </div>
+          <button className="principal" onClick={() => refTicket.current?.scrollIntoView({ behavior: 'smooth' })}>
+            Voir le ticket
+          </button>
+        </div>
+      )}
     </>
   )
 }
@@ -307,28 +395,28 @@ function Reception({ utilisateur, notifier }: { utilisateur: Utilisateur; notifi
         </label>
       </div>
 
-      <div className="tableau">
+      <div className="tableau cartes-mobile">
         <table>
           <thead>
-            <tr><th>Article</th><th>Commandé</th><th>Reçu</th><th>Prix d'achat</th><th>Total</th></tr>
+            <tr><th>Article</th><th className="num">Commandé</th><th className="num">Reçu</th><th className="num">Prix d'achat</th><th className="num">Total</th></tr>
           </thead>
           <tbody>
             {LIGNES_RECEPTION.map((l, i) => (
               <tr key={l.article}>
-                <td>{l.article}</td>
-                <td>{l.commande}</td>
-                <td>
+                <C l="Article" className="m-titre">{l.article}</C>
+                <C l="Commandé" className="num">{l.commande}</C>
+                <C l="Reçu" className="num">
                   <input
                     type="number" min={0} className={`saisie ${recus[i] !== l.commande ? 'rouge-texte' : ''}`}
                     value={recus[i]}
                     onChange={(e) => setRecus((r) => r.map((v, j) => (j === i ? Math.max(0, Number(e.target.value)) : v)))}
                   />
-                </td>
-                <td>{fcfa(l.prix)}</td>
-                <td>{fcfa(l.prix * recus[i])}</td>
+                </C>
+                <C l="Prix d'achat" className="num">{fcfa(l.prix)}</C>
+                <C l="Total" className="num gras">{fcfa(l.prix * recus[i])}</C>
               </tr>
             ))}
-            <tr className="ligne-total"><td>Total reçu</td><td /><td /><td /><td>{fcfa(total)}</td></tr>
+            <tr className="ligne-total"><C l="" className="m-titre">Total reçu</C><td /><td /><td /><C l="Montant" className="num">{fcfa(total)}</C></tr>
           </tbody>
         </table>
       </div>
@@ -369,37 +457,37 @@ function Stock({ estGerant, peutCompter, notifier }: { estGerant: boolean; peutC
         Le stock calculé vient des mouvements.{peutCompter ? " Saisissez le compté : l'écart devient un ajustement validé par le gérant." : ''}
       </p>
 
-      <div className="tableau">
+      <div className="tableau cartes-mobile">
         <table>
           <thead>
-            <tr><th>Article</th><th>Unité</th><th>Calculé</th>{peutCompter && <><th>Compté</th><th>Écart</th></>}<th>État</th></tr>
+            <tr><th>Article</th><th>Unité</th><th className="num">Calculé</th>{peutCompter && <><th className="num">Compté</th><th className="num">Écart</th></>}<th>État</th></tr>
           </thead>
           <tbody>
             {ARTICLES.map((a) => {
               const ecart = Math.round((comptes[a.id] - a.stock) * 10) / 10
               return (
                 <tr key={a.id}>
-                  <td>{a.nom}</td>
-                  <td>{a.unite}</td>
-                  <td>{qte(a.stock)}</td>
+                  <C l="Article" className="m-titre">{a.nom}</C>
+                  <C l="Unité">{a.unite}</C>
+                  <C l="Calculé" className="num">{qte(a.stock)}</C>
                   {peutCompter && (
                     <>
-                      <td>
+                      <C l="Compté" className="num">
                         <input
                           type="number" step={a.pas} min={0} className="saisie" value={comptes[a.id]}
                           onChange={(e) => setComptes((c) => ({ ...c, [a.id]: Math.max(0, Number(e.target.value)) }))}
                         />
-                      </td>
-                      <td className={ecart < 0 ? 'rouge-texte gras' : ecart > 0 ? 'vert-texte gras' : ''}>
+                      </C>
+                      <C l="Écart" className={`num ${ecart < 0 ? 'rouge-texte gras' : ecart > 0 ? 'vert-texte gras' : ''}`}>
                         {ecart > 0 ? '+' : ecart < 0 ? '−' : ''}{qte(Math.abs(ecart))}
-                      </td>
+                      </C>
                     </>
                   )}
-                  <td>
+                  <C l="État" className="m-badge">
                     {peutCompter && ecart !== 0 ? <span className="badge rouge">Écart à expliquer</span>
                       : a.stock < a.min ? <span className={`badge ${a.stock < a.min / 2 ? 'rouge' : 'jaune'}`}>Stock bas (min {qte(a.min)})</span>
                       : <span className="badge vert">OK</span>}
-                  </td>
+                  </C>
                 </tr>
               )
             })}
@@ -439,29 +527,29 @@ function Cloture({ utilisateur, notifier }: { utilisateur: Utilisateur; notifier
       <h1>Clôture de caisse du 10 décembre</h1>
       <p className="sous-titre">Comptez chaque moyen de paiement. L'écart est enregistré au nom du caissier ({utilisateur.nom}).</p>
 
-      <div className="tableau">
+      <div className="tableau cartes-mobile">
         <table>
-          <thead><tr><th>Compte</th><th>Calculé</th><th>Compté</th><th>Écart</th></tr></thead>
+          <thead><tr><th>Compte</th><th className="num">Calculé</th><th className="num">Compté</th><th className="num">Écart</th></tr></thead>
           <tbody>
             {COMPTES_CAISSE.map((c, i) => {
               const ecart = comptes[i] - c.calcule
               return (
                 <tr key={c.compte}>
-                  <td>{c.compte}</td>
-                  <td>{fcfa(c.calcule)}</td>
-                  <td>
+                  <C l="Compte" className="m-titre">{c.compte}</C>
+                  <C l="Calculé" className="num">{fcfa(c.calcule)}</C>
+                  <C l="Compté" className="num">
                     <input
                       type="number" step={500} min={0} className="saisie large" value={comptes[i]}
                       onChange={(e) => setComptes((v) => v.map((x, j) => (j === i ? Math.max(0, Number(e.target.value)) : x)))}
                     />
-                  </td>
-                  <td className={ecart ? 'rouge-texte gras' : ''}>{ecartTexte(ecart)}</td>
+                  </C>
+                  <C l="Écart" className={`num ${ecart ? 'rouge-texte gras' : ''}`}>{ecartTexte(ecart)}</C>
                 </tr>
               )
             })}
             <tr className="ligne-total">
-              <td>Total</td><td>{fcfa(totalCalcule)}</td><td>{fcfa(totalCompte)}</td>
-              <td className={ecartTotal ? 'rouge-texte' : ''}>{ecartTexte(ecartTotal)}</td>
+              <C l="" className="m-titre">Total</C><C l="Calculé" className="num">{fcfa(totalCalcule)}</C><C l="Compté" className="num">{fcfa(totalCompte)}</C>
+              <C l="Écart" className={`num ${ecartTotal ? 'rouge-texte' : ''}`}>{ecartTexte(ecartTotal)}</C>
             </tr>
           </tbody>
         </table>
@@ -516,21 +604,21 @@ function Journal() {
         </label>
       </div>
 
-      <div className="tableau">
+      <div className="tableau cartes-mobile">
         <table>
           <thead>
-            <tr><th>Date</th><th>Pièce</th><th>Type</th><th>Article ou compte</th><th>Qté</th><th>Montant</th><th>Par</th></tr>
+            <tr><th>Date</th><th>Pièce</th><th>Type</th><th>Article ou compte</th><th className="num">Qté</th><th className="num">Montant</th><th>Par</th></tr>
           </thead>
           <tbody>
             {lignes.map((m) => (
               <tr key={m.piece}>
-                <td>10/12 {m.heure}</td>
-                <td>{m.piece}</td>
-                <td><Badge type={m.type} /></td>
-                <td>{m.detail}</td>
-                <td>{m.qte}</td>
-                <td>{m.montant}</td>
-                <td>{m.par}</td>
+                <C l="Date" className="m-meta">10/12 {m.heure}</C>
+                <C l="Pièce"><span className="piece">{m.piece}</span></C>
+                <C l="Type" className="m-badge"><Badge type={m.type} /></C>
+                <C l="Article ou compte" className="m-titre">{m.detail}</C>
+                <C l="Qté" className="num">{m.qte}</C>
+                <C l="Montant" className="num m-montant">{m.montant}</C>
+                <C l="Par" className="m-meta">{m.par}</C>
               </tr>
             ))}
             {lignes.length === 0 && <tr><td colSpan={7} className="vide">Aucun mouvement pour ces filtres.</td></tr>}

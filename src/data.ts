@@ -22,13 +22,13 @@ export const LIBELLE_ROLE: Record<Role, string> = {
 
 export type Ecran = 'tableau' | 'vente' | 'reception' | 'stock' | 'cloture' | 'journal'
 
-export const ECRANS: { id: Ecran; libelle: string; roles: Role[] }[] = [
-  { id: 'tableau', libelle: 'Tableau de bord', roles: ['caissier', 'gerant', 'proprietaire'] },
-  { id: 'vente', libelle: 'Vente', roles: ['vendeur', 'caissier', 'gerant'] },
-  { id: 'reception', libelle: 'Réception', roles: ['magasinier', 'gerant'] },
-  { id: 'stock', libelle: 'Stock et inventaire', roles: ['vendeur', 'magasinier', 'gerant', 'proprietaire'] },
-  { id: 'cloture', libelle: 'Clôture de caisse', roles: ['caissier', 'gerant'] },
-  { id: 'journal', libelle: 'Journal des mouvements', roles: ['gerant', 'proprietaire'] },
+export const ECRANS: { id: Ecran; libelle: string; court: string; roles: Role[] }[] = [
+  { id: 'tableau', libelle: 'Tableau de bord', court: 'Accueil', roles: ['caissier', 'gerant', 'proprietaire'] },
+  { id: 'vente', libelle: 'Vente', court: 'Vente', roles: ['vendeur', 'caissier', 'gerant'] },
+  { id: 'reception', libelle: 'Réception', court: 'Réception', roles: ['magasinier', 'gerant'] },
+  { id: 'stock', libelle: 'Stock et inventaire', court: 'Stock', roles: ['vendeur', 'magasinier', 'gerant', 'proprietaire'] },
+  { id: 'cloture', libelle: 'Clôture de caisse', court: 'Caisse', roles: ['caissier', 'gerant'] },
+  { id: 'journal', libelle: 'Journal des mouvements', court: 'Journal', roles: ['gerant', 'proprietaire'] },
 ]
 
 export type NiveauPrix = 'detail' | 'demiGros' | 'gros'
